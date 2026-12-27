@@ -105,4 +105,6 @@ The owner previously tested the shared components in mail and podcast apps on a 
 
 ## Credits
 
+[stanw47/Blackberry-9930-Research](https://github.com/stanw47/Blackberry-9930-Research) documented BlackBerry OS 7 on the Bold 9930. We used that research to cross-check our findings on code signing, the boot process and browser behavior while evaluating TLS options for the Bold 9900.
+
 Thanks to [wumbomumbo/SocketTLS](https://github.com/wumbomumbo/SocketTLS), [bcgit/bc-java](https://github.com/bcgit/bc-java), [Mozilla NSS](https://github.com/nss-dev/nss) and [skinnie/BoldMail](https://github.com/skinnie/BoldMail). See [full project credits and licence notices](CREDITS.md).
