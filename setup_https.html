@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>SocketTLS · First-time HTTPS setup</title>
+<style>
+body{background:#0c0d0f;color:#ebedef;font:1.08rem/1.55 system-ui,sans-serif;margin:0}
+main{max-width:37rem;margin:6vh auto;padding:1.5rem}
+header{color:#8accff;font-weight:600;letter-spacing:.08em}
+h1{font-size:1.8rem;line-height:1.2}
+li{margin:1rem 0}code{color:#b4dcff;overflow-wrap:anywhere}
+button{background:#0966ad;color:white;border:1px solid #67b9ff;border-radius:.4rem;padding:.8rem 1rem;font:inherit;cursor:pointer}
+button:disabled{background:#292b2d;cursor:default}
+#status{color:#a7d6ff}footer{border-top:1px solid #414346;color:#c3c6cb;padding-top:1rem}
+</style>
+<main>
+<header>SOCKETTLS</header>
+<h1>Set up HTTPS on your Bold</h1>
+<p><strong>First install only.</strong> Skip this step if HTTPS already works. Your browser creates a private 48-byte file locally. This page works offline.</p>
+<ol>
+<li>Connect the memory card. Open its <code>BlackBerry</code> folder. If <code>boldhttps.bin</code> is already there, stop and check its origin before continuing.</li>
+<li>Save the file directly into that folder if prompted. If it lands in Downloads, move it to the card and remove any leftover copies. Keep the exact name <code>boldhttps.bin</code>.<p><button id="save" disabled>Create private setup file</button></p>
+<noscript>Enable JavaScript or use setup_https.py.</noscript>
+<p id="status" role="status"></p></li>
+<li>Eject the card, disconnect USB and launch your app on the Bold. Allow card access. The app removes the file when it imports it.</li>
+</ol>
+<footer>Keep this file private. Never upload, sync, share or reuse it. Each installation needs its own file. Use a trusted device and a local folder outside cloud storage.</footer>
+</main>
+<script>
+const button = document.getElementById('save');
+const message = document.getElementById('status');
+if (location.protocol !== 'file:' || !window.crypto || !window.crypto.getRandomValues || !URL.createObjectURL) {
+  message.textContent = 'Extract the ZIP and open this HTML file locally in a modern browser, or use setup_https.py.';
+} else {
+  button.disabled = false;
+  button.onclick = () => {
+    button.disabled = true;
+    try {
+      const bytes = window.crypto.getRandomValues(new Uint8Array(48));
+      const link = document.createElement('a');
+      link.download = 'boldhttps.bin';
+      link.href = URL.createObjectURL(new Blob([bytes], {type:'application/octet-stream'}));
+      bytes.fill(0);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+      message.textContent = 'Check that BlackBerry/boldhttps.bin is on the card and exactly 48 bytes. If you cancelled, reload this page to try again.';
+    } catch (error) {
+      message.textContent = 'Could not create the file. Try another modern browser or use setup_https.py.';
+    }
+  };
+}
+</script>
+</html>

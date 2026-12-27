@@ -1,132 +1,108 @@
 # SocketTLS for BlackBerry OS 7.1
 
-**Java API and library for BlackBerry app developers.** This fork of [wumbomumbo/SocketTLS](https://github.com/wumbomumbo/SocketTLS) adds a TLS 1.2 compatibility fix. Developers integrate the library into their apps. There is no standalone launcher or system-wide TLS update.
+Build HTTPS and TLS 1.2 into a BlackBerry app with one library. This fork of [wumbomumbo/SocketTLS](https://github.com/wumbomumbo/SocketTLS) includes BoldHTTPS, the certificate checks used in [BoldMail](https://github.com/skinnie/BoldMail), and a selection of Mozilla roots. It runs inside your app and leaves the phone's OS and other apps unchanged.
 
-## Tested hardware and scope
+**Using a coding assistant?** Give it this prompt.
 
-**The only handset tested for this fork's fix was a BlackBerry Bold 9900 running OS 7.1, firmware build 432** (reported by the device owner). Other models, firmware builds and OS versions remain unverified.
+> Build my BlackBerry Bold 9900 app using skinnie/SocketTLS. Follow its AGENTS.md. Use BoldHTTPS for HTTPS, include the one-time setup tools and credits, and check that all trust resources reach the final CODs.
 
-| Environment | What was verified |
-| --- | --- |
-| Bold 9900 over Wi-Fi | A native mail app using the equivalent source change completed Gmail SMTP connection checks on 465 (implicit TLS) and 587 (STARTTLS). The checks reached EHLO. IMAP sign-in and inbox access on 993 also worked. |
-| Desktop, JDK 8 | The [regression test](tests/CertificateRequestHashTest.java) reproduced the exception on the original code and passed with the fix. |
-| Desktop, local OpenSSL server | A mail test harness using the patched TLS class completed both SMTP paths, including simulated submission with dummy credentials. |
+## Quick start
 
-The handset checks did not cover sending mail, carrier data (2G/3G), the WebSocket API or a separately installed library COD. The mail app compiled the TLS sources into its own build. Its IMAP and SMTP implementation is separate from this repository.
+1. Build the developer kit below. Feed `build/sockettls.jar` into your app's shrink, preverify and RAPC build so the code and resources go into your app's CODs. Use only one copy of Bouncy Castle. The JAR is an input to the build, not an installer.
+2. Ship the setup tools and notices from `build/sockettls.zip` alongside your app. Keep the JAR for developers.
+3. On a trusted computer, extract the tools and open [setup_https.html](setup_https.html) locally. Save a fresh 48-byte file as `BlackBerry/boldhttps.bin` on the microSD card. Alternatively, run `python3 setup_https.py /path/to/card`. Set up one app at a time.
+4. Disconnect USB, check the phone clock, open the app and allow card and Internet access. The first connection imports and deletes the file. The app automatically maintains its private random state in RMS from then on.
 
-## Using the API
+The setup file supplies randomness for unsigned apps. It contains no certificates. Never share, back up, ship or reuse it. Generate a fresh one for a new installation or after clearing RMS. Never restore an older copy of random state.
 
-The [BlackBerry project descriptor](BlackBerry_App_Descriptor.xml) declares a **Library** project. The [Eclipse classpath](.classpath) targets BlackBerry JRE 7.1.0. That build target is separate from the firmware used for testing. The public [ConnectionInterface](src/SocketTLS/ConnectionInterface.java) provides `request` for HTTP requests and `connectWebSocket` for WebSocket connections. See the upstream examples below.
+## Using the library
 
-**Certificate validation:** The bundled [TLSSocketHandler](src/SocketTLS/TLSSocketHandler.java) checks the leaf certificate's dates and hostname but does not verify its chain to a trusted root. The mail test harness supplied its own chain verification. Use a verifying TLS client before transmitting credentials or sensitive data.
+Run these calls on a worker thread and handle `IOException`. The default route is Wi-Fi.
 
-## What changed in this fork
+```java
+import boldhttps.BoldHTTPS;
+import boldhttps.SocketTLS;
+import boldhttps.TLSSocket;
+```
 
-On the Bold, a TLS 1.2 CertificateRequest (handshake type 13) triggered a local internal error 80. The legacy code interpreted the first byte of newer signature schemes such as 0x0804 as a hash ID. Its digest factory throws IllegalArgumentException for ID 8. The [fix](https://github.com/skinnie/SocketTLS/commit/d90da004652589f36a3cabe07d7646cef93b3570) limits transcript tracking to hash IDs this port implements. It preserves the existing certificate checks and does not add RSA-PSS support.
+For small UTF-8 responses, use GET or POST. Substitute your service URLs.
 
-Run the regression test from the project root using JDK 8. It needs no device, network connection or account.
+```java
+String page = BoldHTTPS.get("https://example.com/");
+String result = BoldHTTPS.post("https://example.com/api", "application/json", "{\"id\":1}");
+```
+
+These helpers accept HTTPS on port 443, return 2xx responses up to 256 KiB and throw on other statuses. Escape the URL and omit fragments. Redirects are left to the app. For downloads, status codes or headers use [NetConnection](src/boldhttps/NetConnection.java).
+
+```java
+boldhttps.NetConnection.Request request = new boldhttps.NetConnection.Request();
+boldhttps.NetConnection c = boldhttps.NetConnection.open(url, request);
+try {
+    if (c.getResponseCode() == 200) {
+        java.io.InputStream in = c.openInputStream();
+        byte[] buffer = new byte[4096];
+        int n;
+        while ((n = in.read(buffer)) != -1) fileOutput.write(buffer, 0, n);
+    }
+} finally {
+    c.close();
+}
+```
+
+Here `fileOutput` is your destination stream. Use `new NetConnection.Request(true)` to select mobile data. Call `request.cancel()` from another thread to request shutdown. An OS connect may still block.
+
+For a service that starts TLS immediately, such as IMAP on port 993, use the encrypted streams directly.
+
+```java
+TLSSocket socket = SocketTLS.connect("imap.gmail.com", 993);
+try {
+    java.io.InputStream in = socket.getInputStream();
+    java.io.OutputStream out = socket.getOutputStream();
+    int firstGreetingByte = in.read();
+    // Your app handles the mail protocol.
+} finally {
+    socket.close();
+}
+```
+
+Use `SocketTLS.connect(host, port, true)` for mobile data. For SMTP STARTTLS, wait for a successful upgrade reply, then call `boldhttps.Client.handshake(host, in, out)` on the existing streams. Use only the returned protocol's encrypted streams afterward. Abort on failure and always close the underlying connection.
+
+**Migrating from upstream** — [ConnectionInterface](src/SocketTLS/ConnectionInterface.java) retains its HTTPS and WSS callbacks. Both now require the same seed, roots, DNS verification and TLS 1.2 profile as the new helpers. Older servers may stop working. Prefer BoldHTTPS for new HTTP code. WebSocket support remains experimental. [Original examples and build notes](https://github.com/wumbomumbo/SocketTLS/tree/52b31c2359edcec2c1b594bb9981fc393fb7dd2b).
+
+## Build and update certificates
+
+Use Debian or Ubuntu with Python 3, ca-certificates, JDK 8 and your BlackBerry SDK. Set absolute paths.
 
 ```sh
-classes=$(mktemp -d)
-javac -sourcepath src -d "$classes" tests/CertificateRequestHashTest.java
-java -cp "$classes" org.bouncycastle.crypto.tls.CertificateRequestHashTest
+export JDK=/path/to/jdk8/bin
+export API=/path/to/sdk/lib/net_rim_api.jar
+./build.sh
 ```
 
-## Attribution
+Every script build reads the enabled Mozilla roots matching the families in [roots.py](roots.py) from the build computer. Keep its ca-certificates package updated. Review the SHA-256 manifest in the ZIP. A handset gets new roots when you rebuild and reinstall the app. There is no background download or on-device certificate editor.
 
-- [wumbomumbo](https://github.com/wumbomumbo/SocketTLS) created the original BlackBerry port and API. See the [MIT licence](LICENSE).
-- [The Legion of the Bouncy Castle](https://github.com/bcgit/bc-java) developed the underlying cryptography and TLS library. See the [bundled licence](src/org/bouncycastle/LICENSE.java).
-- This fork adds the compatibility change, regression test and device notes. Development was AI-assisted, with physical device testing by skinnie.
+- **Source builds** — Include `src` on the app's source path and run `python3 roots.py /path/to/app/classes` after compilation and before packaging. Use a clean classes directory. The script replaces numbered ca*.der files and ca.count.
+- **Eclipse** — The library project includes [resources](resources) with 29 roots from Ubuntu ca-certificates 20261130ubuntu0.24.04.1. Refresh this snapshot with `python3 roots.py resources > roots.sha256`, review the diff, refresh Eclipse and rebuild. Eclipse alone uses the checked-in snapshot.
+- **All builds** — Keep ca.count and each caN.der at the classpath root. Include the [licences and credits](CREDITS.md). Check the final CODs after shrinking.
 
-## Original upstream README
+### Can I get a certificate from Firefox?
 
----
+Phone users only need to install the updated app. Developers can use desktop Firefox to identify a missing root for an HTTPS service.
 
-## A library for communicating over TLS 1.0 up to 1.2 on BlackBerry OS devices
+1. Open the service in Firefox over a connection without certificate warnings. Follow [Mozilla's View Certificate guide](https://support.mozilla.org/en-US/kb/secure-website-certificate). Select the **root** tab at the end of the chain. Skip the website and intermediate certificates.
+2. Compare the root's SHA-256 fingerprint with the build's roots.sha256, ignoring colons and letter case. If it is already present, check the phone clock, hostname and chain instead.
+3. For a missing root, download the single root as PEM from the certificate viewer. Run `EXTRA_ROOT_PEM=/absolute/path/root.pem ./build.sh` and rebuild your app with the resulting JAR. Use the same variable with roots.py for source builds. Keep this setting for future builds that need the root.
 
-SocketTLS is a library for BlackBerry OS (7.1) devices that allows apps to communicate over TLS (up to 1.2), instead of being limited to the native TLS 1.0 support provided by the OS.
+The export selects an extra root only when its DER bytes match an enabled Mozilla root on the build host. A browser can also trust locally installed certificates. SocketTLS does not import those from the browser. If the check fails, update ca-certificates and investigate. Never copy a certificate onto the phone to override a failed check.
 
----
+## Limits and testing
 
-### How it works
+TLS 1.2 uses SNI, ECDHE, RSA or ECDSA server authentication and AES-128-GCM. The verifier checks DNS subject alternative names, validity dates, issuer signatures and a limited ordered chain to selected roots. Unsupported chains can fail even in cases where a desktop browser connects. No revocation lookup, TLS 1.3, client certificates or general path builder. This legacy code has not been independently audited. Review before using with sensitive data.
 
-This library is built on top of the legacy BouncyCastle J2ME API, which has been modified to work within the limitations of BBOS, and SocketTLS provides a premade interface for easy usage in apps. It also does not require the app to be signed, as it avoids using any restricted methods.
+Run `./test.sh` with the build environment above, Python cryptography and GNU timeout. Tests use temporary local certificates, OpenSSL, and desktop substitutes for sockets, card access and RMS. They cover HTTPS, a raw encrypted exchange, legacy callback rejection, streaming, certificate failures, first-run setup and packaged resources.
 
----
+The owner previously tested the shared components in mail and podcast apps on a **Bold 9900, OS 7.1 firmware 432**, over Wi-Fi. Gmail IMAP sign-in and inbox access worked. SMTP checks on 465 and 587 reached EHLO. The [CertificateRequest fix](https://github.com/skinnie/SocketTLS/commit/d90da004652589f36a3cabe07d7646cef93b3570) prevents error 80 on newer signature lists without adding RSA-PSS support. The combined kit still needs handset testing, including WebSockets and carrier routing.
 
-### How to build
+## Credits
 
-The build process is pretty simple, in this guide we'll be going over the way I do it.
-
-You'll want to install the [BlackBerry Eclipse Plugin](https://archive.org/download/java-for-blackberryos/Eclipse%20Plug-in/). The installer will automatically install the correct version of Eclipse for your system, you will also want to install JDK 1.6 32-Bit.
-
-I won't go into detail on setting up everything with Eclipse, any issues you encounter you can probably fix with some googling.
-
-Building SocketTLS should be simple as including it as a library within your project, you could also try using a packaged JAR from release, but it seems port 443 gets blocked doing that, so you should get it compiled as a COD in your app.
-
-You may have issues with Eclipse running out of memory upon building SocketTLS, you may need to increase the default memory settings.
-
----
-
-### Usage
-
-HTTPS Example:
-
-```java
-ConnectionInterface.request(
-    method,
-    url,
-    null,
-    null,
-    new ConnectionInterface.ResponseCallback() {
-        public void onResponse(String response) {
-            appendText(response);
-        }
-
-        public void onError(String error) {
-            appendText("ERROR: " + error);
-        }
-    }
-);
-```
-
-WSS Example:
-
-```java
-ConnectionInterface.connectWebSocket(
-    url,
-    new ConnectionInterface.WebSocketCallback() {
-
-        public void onConnected() {
-            appendText("WebSocket connected");
-        }
-
-        public void onMessage(String message) {
-            appendText("Message: " + message);
-        }
-
-        public void onError(String error) {
-            appendText("ERROR: " + error);
-        }
-
-        public void onClosed() {
-            appendText("WebSocket closed");
-        }
-    }
-);
-```
----
-
-### Notes
-
-> This library is in early access, it may be unstable or cause slowdowns.
-
-> This library is created specifically for BlackBerry OS 7.1, as of right now lower versions have not been tested, other devices may also be able to use this library but that is also yet to be determined.
-
-> Artificial Intelligence was partially used in the creation of this library.
-
----
-
-### Credits
-
-Feel free to use and modify this library as per the MIT License. Credit would be appreciated :)
+Thanks to [wumbomumbo/SocketTLS](https://github.com/wumbomumbo/SocketTLS), [bcgit/bc-java](https://github.com/bcgit/bc-java), [Mozilla NSS](https://github.com/nss-dev/nss) and [skinnie/BoldMail](https://github.com/skinnie/BoldMail). See [full project credits and licence notices](CREDITS.md).
