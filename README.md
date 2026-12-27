@@ -1,4 +1,44 @@
-# SocketTLS
+# SocketTLS for BlackBerry OS 7.1
+
+**Java API and library for BlackBerry app developers.** This fork of [wumbomumbo/SocketTLS](https://github.com/wumbomumbo/SocketTLS) adds a TLS 1.2 compatibility fix. Developers integrate the library into their apps. There is no standalone launcher or system-wide TLS update.
+
+## Tested hardware and scope
+
+**The only handset tested for this fork's fix was a BlackBerry Bold 9900 running OS 7.1, firmware build 432** (reported by the device owner). Other models, firmware builds and OS versions remain unverified.
+
+| Environment | What was verified |
+| --- | --- |
+| Bold 9900 over Wi-Fi | A native mail app using the equivalent source change completed Gmail SMTP connection checks on 465 (implicit TLS) and 587 (STARTTLS). The checks reached EHLO. IMAP sign-in and inbox access on 993 also worked. |
+| Desktop, JDK 8 | The [regression test](tests/CertificateRequestHashTest.java) reproduced the exception on the original code and passed with the fix. |
+| Desktop, local OpenSSL server | A mail test harness using the patched TLS class completed both SMTP paths, including simulated submission with dummy credentials. |
+
+The handset checks did not cover sending mail, carrier data (2G/3G), the WebSocket API or a separately installed library COD. The mail app compiled the TLS sources into its own build. Its IMAP and SMTP implementation is separate from this repository.
+
+## Using the API
+
+The [BlackBerry project descriptor](BlackBerry_App_Descriptor.xml) declares a **Library** project. The [Eclipse classpath](.classpath) targets BlackBerry JRE 7.1.0. That build target is separate from the firmware used for testing. The public [ConnectionInterface](src/SocketTLS/ConnectionInterface.java) provides `request` for HTTP requests and `connectWebSocket` for WebSocket connections. See the upstream examples below.
+
+**Certificate validation:** The bundled [TLSSocketHandler](src/SocketTLS/TLSSocketHandler.java) checks the leaf certificate's dates and hostname but does not verify its chain to a trusted root. The mail test harness supplied its own chain verification. Use a verifying TLS client before transmitting credentials or sensitive data.
+
+## What changed in this fork
+
+On the Bold, a TLS 1.2 CertificateRequest (handshake type 13) triggered a local internal error 80. The legacy code interpreted the first byte of newer signature schemes such as 0x0804 as a hash ID. Its digest factory throws IllegalArgumentException for ID 8. The [fix](https://github.com/skinnie/SocketTLS/commit/d90da004652589f36a3cabe07d7646cef93b3570) limits transcript tracking to hash IDs this port implements. It preserves the existing certificate checks and does not add RSA-PSS support.
+
+Run the regression test from the project root using JDK 8. It needs no device, network connection or account.
+
+```sh
+classes=$(mktemp -d)
+javac -sourcepath src -d "$classes" tests/CertificateRequestHashTest.java
+java -cp "$classes" org.bouncycastle.crypto.tls.CertificateRequestHashTest
+```
+
+## Attribution
+
+- [wumbomumbo](https://github.com/wumbomumbo/SocketTLS) created the original BlackBerry port and API. See the [MIT licence](LICENSE).
+- [The Legion of the Bouncy Castle](https://github.com/bcgit/bc-java) developed the underlying cryptography and TLS library. See the [bundled licence](src/org/bouncycastle/LICENSE.java).
+- This fork adds the compatibility change, regression test and device notes. Development was AI-assisted, with physical device testing by skinnie.
+
+## Original upstream README
 
 ---
 
