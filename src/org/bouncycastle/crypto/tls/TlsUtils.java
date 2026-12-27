@@ -1352,8 +1352,9 @@ public class TlsUtils
                     supportedSignatureAlgorithms.elementAt(i);
                 short hashAlgorithm = signatureAndHashAlgorithm.getHash();
 
-                // TODO Support values in the "Reserved for Private Use" range
-                if (!HashAlgorithm.isPrivate(hashAlgorithm))
+                // Newer signature schemes (e.g. rsa_pss_rsae_sha256, 0x0804) can
+                // have a high byte that is not a hash ID supported by createHash.
+                if (hashAlgorithm >= HashAlgorithm.md5 && hashAlgorithm <= HashAlgorithm.sha512)
                 {
                     handshakeHash.trackHashAlgorithm(hashAlgorithm);
                 }
